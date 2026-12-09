@@ -1,0 +1,226 @@
+/**
+ * Name  : Profile IG (tiruan tampilan profil)
+ * Usage : node profileig.js namaatas|namaprofile|bio|pengikut|mengikuti[|foto]
+ * Foto  : opsional, path file atau URL (kolom ke-6)
+ * Font  : pakai Inter dari npm (@expo-google-fonts/inter), jadi sama di Termux/Windows/Linux
+ * Output: profileig.png
+ */
+const { createCanvas, loadImage, GlobalFonts, Path2D } = require('@napi-rs/canvas');
+const fs = require('fs');
+const path = require('path');
+
+// ---------- font ----------
+const fontDir = path.join(__dirname, 'node_modules', '@expo-google-fonts', 'inter');
+const fontFiles = {
+  KSReg: '400Regular/Inter_400Regular.ttf',
+  KSMed: '500Medium/Inter_500Medium.ttf',
+  KSBold: '700Bold/Inter_700Bold.ttf',
+};
+for (const [fam, rel] of Object.entries(fontFiles)) {
+  const p = path.join(fontDir, rel);
+  if (!fs.existsSync(p)) {
+    console.log('Font tidak ketemu: ' + p + '\nJalankan dulu: npm install @expo-google-fonts/inter');
+    process.exit(1);
+  }
+  GlobalFonts.registerFromPath(p, fam);
+}
+const fam = w => (w === 'bold' ? 'KSBold' : w === '500' ? 'KSMed' : 'KSReg');
+
+// ---------- input ----------
+const raw = process.argv.slice(2).join(' ');
+const [namaAtas, namaProfil, bio, pengikut, mengikuti, foto] = raw.split('|').map(s => s.trim());
+if (!namaAtas || !namaProfil || !bio || !pengikut || !mengikuti) {
+  console.log('Usage: node profileig.js namaatas|namaprofile|bio|pengikut|mengikuti[|foto]');
+  process.exit(1);
+}
+
+const W = 720, H = 1760;
+const c = createCanvas(W, H);
+const g = c.getContext('2d');
+const INK = '#101010', GRAY = '#8a8a8a', PILL = '#eef0f4';
+
+const setFont = (size, w) => { g.font = `${size}px ${fam(w)}`; };
+const text = (t, x, y, size, { w = 'normal', color = INK, align = 'left' } = {}) => {
+  setFont(size, w); g.fillStyle = color; g.textAlign = align; g.textBaseline = 'alphabetic';
+  g.fillText(t, x, y);
+};
+const width = (t, size, w) => { setFont(size, w); return g.measureText(t).width; };
+const fit = (t, max, size, w) => {
+  if (width(t, size, w) <= max) return t;
+  while (t.length > 1 && width(t + '…', size, w) > max) t = t.slice(0, -1);
+  return t + '…';
+};
+const rrect = (x, y, w, h, r, fill, stroke, lw = 2) => {
+  g.beginPath(); g.roundRect(x, y, w, h, r);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); }
+};
+const line = (pts, color = INK, lw = 4) => {
+  g.strokeStyle = color; g.lineWidth = lw; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke();
+};
+const circle = (x, y, r, fill, stroke, lw = 3) => {
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); }
+};
+const THREADS_PATH = 'M18.263 11.097c-.03-3.486-1.92-5.586-5.111-5.586-2.13 0-3.922.963-4.863 2.499l2.062 1.438c.535-.843 1.272-1.543 2.628-1.543 1.528 0 2.318.85 2.544 2.431a15 15 0 0 0-2.236-.173c-4.125 0-6.068 1.867-6.068 4.336s1.943 3.99 4.804 3.99c3.139 0 5.013-2.115 5.781-4.735.798.361 1.348 1.204 1.348 2.47 0 3.387-3.907 5.232-7.22 5.232-4.885 0-8.077-3.207-8.077-8.424 0-6.392 4.223-10.487 9.9-10.487 3.808 0 5.69 1.671 6.97 3.914l2.108-1.475C21.44 2.078 18.331 0 13.663 0 6.227 0 1.168 5.277 1.168 12.934c0 7 4.953 11.066 10.856 11.066 4.878 0 9.809-2.846 9.809-7.716 0-2.545-1.46-4.231-3.569-5.187m-6.33 4.855c-1.077 0-2.026-.512-2.026-1.453 0-1.483 1.822-1.934 3.606-1.934.678 0 1.34.045 1.927.173-.422 1.927-1.671 3.215-3.508 3.214Z';
+const threadsIcon = (x, y, r, color = INK) => {
+  g.save(); g.translate(x - r, y - r); g.scale((2 * r) / 24, (2 * r) / 24);
+  g.fillStyle = color; g.fill(new Path2D(THREADS_PATH)); g.restore();
+};
+
+(async () => {
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+
+  let img = null;
+  if (foto) {
+    try { img = await loadImage(foto); } catch (e) { console.log('Foto gagal dimuat, pakai avatar default:', e.message); }
+  }
+  const avatar = (cx, cy, r) => {
+    g.save(); g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
+    if (img) {
+      const s = Math.max(2 * r / img.width, 2 * r / img.height);
+      g.drawImage(img, cx - img.width * s / 2, cy - img.height * s / 2, img.width * s, img.height * s);
+    } else {
+      g.fillStyle = '#c9ccd2'; g.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+      circle(cx, cy - r * 0.2, r * 0.4, '#fff');
+      g.beginPath(); g.ellipse(cx, cy + r * 0.95, r * 0.82, r * 0.66, 0, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
+    }
+    g.restore();
+  };
+
+  // ---------- header ----------
+  line([[44, 81], [44, 118]]); line([[25, 99], [63, 99]]);
+  const top = fit(namaAtas, 330, 36, 'bold');
+  text(top, 355, 112, 36, { w: 'bold', align: 'center' });
+  const cx = 355 + width(top, 36, 'bold') / 2 + 22;
+  line([[cx - 8, 96], [cx, 104], [cx + 8, 96]], INK, 3);
+  threadsIcon(589, 100, 19);
+  circle(608, 80, 17, '#ff2d3d');
+  text('3', 608, 87, 20, { w: 'bold', color: '#fff', align: 'center' });
+  line([[658, 84], [694, 84]]); line([[658, 100], [694, 100]]); line([[658, 116], [694, 116]]);
+
+  // ---------- avatar + stats ----------
+  avatar(118, 258, 76);
+  circle(172, 323, 19, '#111', '#fff', 3);
+  line([[172, 314], [172, 332]], '#fff', 3); line([[163, 323], [181, 323]], '#fff', 3);
+  g.save(); g.shadowColor = 'rgba(0,0,0,0.22)'; g.shadowBlur = 14; g.shadowOffsetY = 3;
+  rrect(52, 156, 130, 76, 38, '#fff'); circle(88, 239, 5, '#fff'); g.restore();
+  text('Vibe hari', 117, 190, 19, { color: GRAY, align: 'center' });
+  text('ini...', 117, 214, 19, { color: GRAY, align: 'center' });
+
+  text(fit(namaProfil, 450, 24, '500'), 234, 220, 24, { w: '500' });
+  [['0', 'postingan', 234], [pengikut, 'pengikut', 399], [mengikuti, 'mengikuti', 550]].forEach(([n, l, x]) => {
+    text(n, x, 268, 28, { w: '500' });
+    text(l, x, 302, 24);
+  });
+
+  // ---------- sleep pill ----------
+  rrect(29, 364, 248, 46, 23, PILL);
+  circle(52, 387, 13, '#6b7280'); circle(59, 383, 12, PILL);
+  text('Dalam mode tidur', 78, 394, 21, { w: '500', color: '#555' });
+
+  // ---------- bio (maks 3 baris, sisanya digeser ke bawah) ----------
+  setFont(26, 'normal');
+  const lines = []; let cur = '';
+  for (const word of bio.split(' ')) {
+    const t = cur ? cur + ' ' + word : word;
+    if (width(t, 26) > 660 && cur) { lines.push(cur); cur = word; } else cur = t;
+  }
+  lines.push(cur);
+  const bl = lines.slice(0, 3);
+  if (lines.length > 3) bl[2] = fit(bl[2] + ' ' + lines.slice(3).join(' '), 660, 26, 'normal');
+  bl.forEach((t, i) => text(t, 29, 437 + i * 34, 26));
+  const shift = (bl.length - 1) * 34;
+  g.save(); g.translate(0, shift);
+
+  // ---------- chips ----------
+  const chipW = Math.min(width(namaAtas, 23, '500') + 68, 400);
+  rrect(29, 465, chipW, 42, 21, null, '#dcdcdc');
+  threadsIcon(54, 486, 10);
+  text(fit(namaAtas, chipW - 64, 23, '500'), 72, 494, 23, { w: '500' });
+  const x2 = 29 + chipW + 14;
+  rrect(x2, 465, 182, 42, 21, null, '#dcdcdc');
+  line([[x2 + 18, 486], [x2 + 36, 486]], '#555', 2); line([[x2 + 27, 477], [x2 + 27, 495]], '#555', 2);
+  text('Tambahkan', x2 + 46, 494, 21, { w: '500', color: '#555' });
+
+  // ---------- dasbor ----------
+  rrect(22, 529, 676, 100, 12, PILL);
+  text('Dasbor Anda', 47, 575, 24, { w: '500' });
+  text('2 tayangan dalam 30 hari terakhir.', 47, 603, 20, { color: '#777' });
+
+  // ---------- tombol ----------
+  rrect(21, 647, 334, 56, 12, PILL);
+  text('Edit profil', 188, 683, 24, { w: '500', align: 'center' });
+  rrect(365, 647, 334, 56, 12, PILL);
+  text('Bagikan profil', 532, 683, 24, { w: '500', align: 'center' });
+
+  // ---------- tab ----------
+  for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) rrect(74 + k * 12, 729 + r * 12, 9, 9, 2, INK);
+  rrect(252, 730, 36, 36, 10, null, '#555', 3);
+  g.beginPath(); g.moveTo(263, 739); g.lineTo(263, 757); g.lineTo(278, 748); g.closePath(); g.strokeStyle = '#555'; g.lineWidth = 3; g.stroke();
+  line([[438, 752], [438, 748], [438, 748]], '#555', 3.5);
+  g.strokeStyle = '#555'; g.lineWidth = 3.5; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(438, 752); g.lineTo(438, 748); g.quadraticCurveTo(438, 741, 445, 741); g.lineTo(463, 741); g.stroke();
+  g.beginPath(); g.moveTo(458, 736); g.lineTo(463, 741); g.lineTo(458, 746); g.stroke();
+  g.beginPath(); g.moveTo(464, 748); g.lineTo(464, 752); g.quadraticCurveTo(464, 759, 457, 759); g.lineTo(439, 759); g.stroke();
+  g.beginPath(); g.moveTo(444, 754); g.lineTo(439, 759); g.lineTo(444, 764); g.stroke();
+  rrect(611, 729, 38, 38, 10, null, '#555', 3); circle(630, 743, 6, null, '#555', 3);
+  g.beginPath(); g.arc(630, 765, 11, Math.PI, 0); g.strokeStyle = '#555'; g.lineWidth = 3; g.stroke();
+  g.fillStyle = '#e3e3e3'; g.fillRect(0, 789, W, 1.5);
+  g.fillStyle = INK; g.fillRect(32, 787, 116, 3);
+
+  // ---------- ilustrasi kosong ----------
+  g.lineJoin = 'round'; g.strokeStyle = '#111'; g.lineWidth = 4;
+  // badan atas
+  g.fillStyle = '#fff'; g.beginPath(); g.moveTo(277, 868); g.lineTo(443, 868); g.lineTo(474, 1100); g.lineTo(246, 1100); g.closePath(); g.fill(); g.stroke();
+  // panel pink
+  g.fillStyle = '#fbd0ee'; g.beginPath(); g.moveTo(318, 914); g.lineTo(402, 914); g.lineTo(442, 1062); g.lineTo(278, 1062); g.closePath(); g.fill();
+  // awan oranye + awan putih
+  g.save(); g.beginPath(); g.moveTo(318, 914); g.lineTo(402, 914); g.lineTo(442, 1062); g.lineTo(278, 1062); g.closePath(); g.clip();
+  g.fillStyle = '#ff7a00';
+  [[352, 1046, 16], [378, 1032, 22], [408, 1022, 27], [432, 1044, 18]].forEach(([cx, cy, cr]) => { g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.fill(); });
+  g.fillRect(338, 1044, 106, 20);
+  g.fillStyle = '#fff';
+  [[296, 1050, 7], [306, 1046, 9], [318, 1050, 7]].forEach(([cx, cy, cr]) => { g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.fill(); });
+  g.fillRect(290, 1050, 34, 10);
+  [[378, 944, 7], [390, 938, 10], [403, 944, 7]].forEach(([cx, cy, cr]) => { g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.fill(); });
+  g.fillRect(371, 944, 39, 7);
+  g.restore();
+  g.strokeStyle = '#111'; g.lineWidth = 3; g.lineCap = 'round';
+  g.beginPath(); g.arc(346, 998, 13, Math.PI * 0.72, Math.PI * 1.32); g.stroke();
+  g.beginPath(); g.arc(346, 998, 6, Math.PI * 0.72, Math.PI * 1.32); g.stroke();
+  // pesawat kertas
+  g.fillStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.moveTo(333, 972); g.lineTo(386, 957); g.lineTo(352, 1000); g.lineTo(348, 984); g.closePath(); g.fill(); g.stroke();
+  line([[348, 984], [386, 957]], '#111', 3);
+  // tirai kiri & kanan
+  g.fillStyle = '#c400c4'; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(292, 914); g.lineTo(326, 918); g.lineTo(285, 1040);
+  g.quadraticCurveTo(272, 1052, 262, 1040); g.quadraticCurveTo(252, 1052, 240, 1040); g.quadraticCurveTo(228, 1052, 218, 1042); g.quadraticCurveTo(206, 1042, 210, 1030);
+  g.closePath(); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(428, 914); g.lineTo(394, 918); g.lineTo(435, 1040);
+  g.quadraticCurveTo(448, 1052, 458, 1040); g.quadraticCurveTo(468, 1052, 480, 1040); g.quadraticCurveTo(492, 1052, 502, 1042); g.quadraticCurveTo(514, 1042, 510, 1030);
+  g.closePath(); g.fill(); g.stroke();
+  line([[300, 924], [295, 944]], '#111', 3); line([[310, 925], [304, 950]], '#111', 3);
+  line([[420, 924], [425, 944]], '#111', 3); line([[410, 925], [416, 950]], '#111', 3);
+  // siku bingkai atas
+  line([[290, 906], [290, 894], [306, 894]], '#111', 4); line([[430, 906], [430, 894], [414, 894]], '#111', 4);
+  line([[264, 1068], [264, 1081], [282, 1081]], '#111', 4); line([[456, 1068], [456, 1081], [438, 1081]], '#111', 4);
+  // dasar kamera
+  g.fillStyle = '#fafafa'; g.lineWidth = 4; g.beginPath(); g.moveTo(246, 1100); g.lineTo(474, 1100); g.lineTo(486, 1166); g.quadraticCurveTo(487, 1178, 474, 1178); g.lineTo(246, 1178); g.quadraticCurveTo(233, 1178, 235, 1166); g.closePath(); g.fill(); g.stroke();
+  circle(360, 1140, 22, '#e6007e', '#111', 3);
+
+  text('Buat postingan pertama', 360, 1262, 38, { w: 'bold', align: 'center' });
+  text('Anda', 360, 1310, 38, { w: 'bold', align: 'center' });
+  text('Bagikan sudut pandang Anda.', 360, 1357, 24, { align: 'center' });
+  rrect(295, 1448, 130, 56, 28, '#4455ff');
+  text('Buat', 360, 1484, 23, { w: '500', color: '#fff', align: 'center' });
+  g.restore();
+
+  const y0 = 56, y1 = 1544 + shift;
+  const out = createCanvas(W, y1 - y0);
+  out.getContext('2d').drawImage(c, 0, y0, W, y1 - y0, 0, 0, W, y1 - y0);
+  fs.writeFileSync('profileig.png', out.toBuffer('image/png'));
+  console.log('saved profileig.png');
+})();
